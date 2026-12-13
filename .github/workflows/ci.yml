@@ -1,0 +1,56 @@
+name: CI Pipeline
+
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  validate-and-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate example environment contract (expect failure on placeholder)
+        run: |
+          if bash ops/scripts/validate-env.sh ops/env/.env.dev.example; then
+            echo "ERROR: .env.dev.example should fail validation due to placeholder secret"
+            exit 1
+          fi
+          echo "Placeholder rejected as expected"
+
+      - name: Validate synthetic valid environment contract
+        run: |
+          cat <<'EOF' > /tmp/.env.ci.test
+          APP_ENV=dev
+          APP_VERSION=0.1.0-ci
+          API_PORT=8000
+          LOG_LEVEL=INFO
+          DB_HOST=localhost
+          DB_PORT=5432
+          DB_NAME=citas_ci
+          DB_USER=citas_ci_user
+          DB_PASSWORD=ci_ephemeral_token_2026
+          EOF
+          bash ops/scripts/validate-env.sh /tmp/.env.ci.test
+          rm -f /tmp/.env.ci.test
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install API dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r api/requirements.txt
+
+      - name: Run pytest suite
+        env:
+          PYTHONPATH: api
+          APP_ENV: dev
+          APP_VERSION: 0.1.0-ci
+        run: |
+          pytest api/tests -v
