@@ -54,3 +54,10 @@ jobs:
           APP_VERSION: 0.1.0-ci
         run: |
           pytest api/tests -v
+
+      - name: Build Docker image and inspect sha256 ID
+        run: |
+          docker build --build-arg APP_VERSION=0.1.0-ci -t citas-api:0.1.0-ci api
+          IMAGE_ID=$(docker inspect --format='{{.Id}}' citas-api:0.1.0-ci)
+          echo "Built image ID: ${IMAGE_ID}"
+          echo "IMAGE_ID=${IMAGE_ID}" >> "$GITHUB_ENV"
