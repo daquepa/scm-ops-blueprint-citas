@@ -37,9 +37,10 @@ jobs:
 
       - name: Validate synthetic valid environment contract
         run: |
+          VER="${{ steps.tag_meta.outputs.version_clean }}"
           cat <<EOF > /tmp/.env.release.test
           APP_ENV=prod
-          APP_VERSION=${{ steps.tag_meta.outputs.version_clean }}
+          APP_VERSION=${VER}
           API_PORT=8000
           LOG_LEVEL=INFO
           DB_HOST=localhost
@@ -76,7 +77,7 @@ jobs:
           sudo apt-get install -y -qq postgresql-client postgresql
           sudo service postgresql start
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "CREATE DATABASE citas_release_schema;"
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -d citas_release_schema -f "$PWD/db/migrations/V1__create_citas_schema.sql"
+          cat db/migrations/V1__create_citas_schema.sql | sudo -u postgres psql -v ON_ERROR_STOP=1 -d citas_release_schema
 
       - name: Build Docker image and capture sha256 digest
         id: docker_build
