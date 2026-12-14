@@ -1,0 +1,105 @@
+name: Release SemVer Pipeline
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  verify-and-publish-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository at tag
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Extract SemVer tag name
+        id: tag_meta
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          VERSION_CLEAN="${TAG_NAME#v}"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_clean=${VERSION_CLEAN}" >> "$GITHUB_OUTPUT"
+          echo "Releasing tag: ${TAG_NAME} (version ${VERSION_CLEAN})"
+
+      - name: Validate example environment contract (expect failure on placeholder)
+        run: |
+          if bash ops/scripts/validate-env.sh ops/env/.env.dev.example; then
+            echo "ERROR: .env.dev.example should fail validation due to placeholder secret"
+            exit 1
+          fi
+          echo "Placeholder rejected as expected"
+
+      - name: Validate synthetic valid environment contract
+        run: |
+          cat <<'EOF' > /tmp/.env.release.test
+          APP_ENV=prod
+          APP_VERSION=${{ steps.tag_meta.outputs.version_clean }}
+          API_PORT=8000
+          LOG_LEVEL=INFO
+          DB_HOST=localhost
+          DB_PORT=5432
+          DB_NAME=citas_release_check
+          DB_USER=citas_release_user
+          DB_PASSWORD=release_ephemeral_token_2026
+          EOF
+          bash ops/scripts/validate-env.sh /tmp/.env.release.test
+          rm -f /tmp/.env.release.test
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install API dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r api/requirements.txt
+
+      - name: Run pytest suite
+        env:
+          PYTHONPATH: api
+          APP_ENV: prod
+          APP_VERSION: ${{ steps.tag_meta.outputs.version_clean }}
+        run: |
+          pytest api/tests -v
+
+      - name: Validate SQL migration syntax against PostgreSQL
+        run: |
+          test -s db/migrations/V1__create_citas_schema.sql
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client postgresql
+          sudo service postgresql start
+          su - postgres -c "psql -v ON_ERROR_STOP=1 -c 'CREATE DATABASE citas_release_schema;'"
+          su - postgres -c "psql -v ON_ERROR_STOP=1 -d citas_release_schema -f \"$PWD/db/migrations/V1__create_citas_schema.sql\""
+
+      - name: Build Docker image and capture sha256 digest
+        id: docker_build
+        run: |
+          TAG_NAME="${{ steps.tag_meta.outputs.tag_name }}"
+          VER="${{ steps.tag_meta.outputs.version_clean }}"
+          docker build --build-arg APP_VERSION="${VER}" -t "citas-api:${VER}" api
+          IMAGE_ID=$(docker inspect --format='{{.Id}}' "citas-api:${VER}")
+          echo "image_id=${IMAGE_ID}" >> "$GITHUB_OUTPUT"
+          {
+            echo "# Release Metadata — ${TAG_NAME}"
+            echo ""
+            echo "- **Tag:** \`${TAG_NAME}\`"
+            echo "- **Commit:** \`${GITHUB_SHA}\`"
+            echo "- **Docker Image ID:** \`${IMAGE_ID}\`"
+          } > /tmp/release-artifact-info.md
+          cat /tmp/release-artifact-info.md
+
+      - name: Publish GitHub Release with artifact metadata
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag_meta.outputs.tag_name }}
+          name: Release ${{ steps.tag_meta.outputs.tag_name }}
+          body_path: /tmp/release-artifact-info.md
+          draft: false
+          prerelease: false
