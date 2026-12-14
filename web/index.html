@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clínica Dental — Gestión de Citas</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>Agenda de Citas Dentales</h1>
+      <span id="api-status" class="badge">Verificando API...</span>
+    </header>
+
+    <section class="card">
+      <h2>Nueva cita</h2>
+      <form id="cita-form">
+        <label>Paciente
+          <input type="text" id="paciente" required placeholder="Nombre completo" />
+        </label>
+        <label>Odontólogo / Especialidad
+          <input type="text" id="especialidad" required placeholder="Odontología general / Ortodoncia" />
+        </label>
+        <label>Fecha y hora
+          <input type="datetime-local" id="fecha" required />
+        </label>
+        <button type="submit">Registrar cita</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Citas programadas</h2>
+      <ul id="citas-lista"></ul>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
